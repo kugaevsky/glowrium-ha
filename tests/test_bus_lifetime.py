@@ -210,18 +210,26 @@ def _wedged_link(
     return link, host
 
 
+async def _tick(link: link_module.Link, hass: HomeAssistant | None = None) -> None:
+    """Run one poll tick, and wait until all that it set off has ended.
+
+    A connect, a first exchange, a hang-up to its ceiling, however long they
+    take. ``hass`` is where the link's work runs when it is a coordinator's,
+    and then what is waited for; a bare link's is waited for by itself.
+    """
+    link.tick()
+    await _done(link, hass)
+
+
 async def _polls(
     link: link_module.Link, count: int, *, hass: HomeAssistant | None = None
 ) -> None:
-    """Run ``count`` poll ticks, each given time to reach the hang-up's ceiling.
+    """Run ``count`` poll ticks, each after all that the one before set off.
 
-    ``hass`` is where the link's work runs when it is a coordinator's, and
-    then what is waited for at the end; a bare link's is waited for by itself.
+    ``hass`` as for ``_tick``.
     """
     for _ in range(count):
-        link.tick()
-        await asyncio.sleep(0.04)
-    await _done(link, hass)
+        await _tick(link, hass)
 
 
 # What a bare link has set off and not finished: a connect, a first
@@ -244,10 +252,18 @@ async def _settled(link: link_module.Link) -> None:
 
 
 async def _done(link: link_module.Link, hass: HomeAssistant | None) -> None:
-    """Wait for what ``link`` set off: on ``hass`` where it runs there."""
+    """Wait for what ``link`` set off: on ``hass`` where it runs there.
+
+    Home Assistant passes over a task that is being cancelled, and a hang-up
+    is one for a moment, as its ceiling cuts it short. So those are waited
+    for here.
+    """
     if hass is None:
         await _settled(link)
-    else:
+        return
+    await hass.async_block_till_done()
+    while cut_short := [task for task in asyncio.all_tasks() if task.cancelling()]:
+        await asyncio.wait(cut_short)
         await hass.async_block_till_done()
 
 
@@ -1575,13 +1591,13 @@ async def _ticks(
 ) -> None:
     """Run ``count`` poll ticks thirty seconds apart on the link's clock.
 
-    ``hass`` as for ``_polls``.
+    The clock moves on only after all that the tick before set off has ended,
+    the hang-up above all: the backoff is counted from its end, on this clock.
+    ``hass`` as for ``_tick``.
     """
     for _ in range(count):
         clock.now += 30
-        link.tick()
-        await asyncio.sleep(0.04)
-    await _done(link, hass)
+        await _tick(link, hass)
 
 
 def _gaps(times: list[float]) -> list[float]:
@@ -1607,6 +1623,41 @@ async def test_a_stack_that_will_not_hang_up_is_dialled_less_and_less(
     warnings = [r for r in caplog.records if r.levelname == "WARNING"]
     assert len(warnings) == 1
     assert "power-cycled" in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize(
+    "ceiling", [0.05, 0], ids=["longer than the pause was", "cut short at once"]
+)
+@pytest.mark.parametrize(
+    "on_hass", [False, True], ids=["a bare link's", "a coordinator's"]
+)
+async def test_the_ticks_here_wait_for_a_hang_up_however_long_it_takes(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    on_hass: bool,
+    ceiling: float,
+) -> None:
+    """The gaps between dials are the backoff's, and not the machine's.
+
+    The clock is moved by hand, and the hang-up's ceiling is real time. The
+    clock used to be moved on 40 ms after each tick, whatever was still going
+    on. On a machine held up for a moment the next tick came before the end of
+    the hang-up, with the backoff not set yet, and set off one dial more: the
+    test above failed now and then on code that had not changed (#73).
+
+    So one ceiling is longer than that pause was. The other is none at all:
+    that hang-up is the one Home Assistant's own wait passes over (``_done``).
+    """
+    if on_hass:
+        coordinator, _host, clock, dialled = _coordinator_on_a_clock(hass, monkeypatch)
+        link = link_of(coordinator)
+    else:
+        link, _host, clock, dialled = _on_a_clock(monkeypatch)
+    monkeypatch.setattr(link_module, "_HANG_UP_TIMEOUT", ceiling)
+
+    await _ticks(link, clock, 44, hass=hass if on_hass else None)
+
+    assert _gaps(dialled) == [30, 30, 60, 120, 240, 300, 300]
 
 
 async def test_one_slow_hang_up_is_not_a_wedged_stack(
@@ -2275,11 +2326,6 @@ async def _held(
     assert link.diagnostics()["primed"]
     lamp.forget()
     return link, lamp, lamp.links[-1], clock
-
-
-async def _tick(link: link_module.Link, hass: HomeAssistant | None = None) -> None:
-    link.tick()
-    await _done(link, hass)
 
 
 async def test_a_link_called_not_connected_and_never_dropped_is_let_go(
