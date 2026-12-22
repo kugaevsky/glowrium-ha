@@ -2,7 +2,8 @@
 
 - **Status:** accepted
 - **Date:** 2026-10-07 (#24); 2026-10-13 (which minimum lets the ignore go);
-  2026-11-13 (the newest stack moves to Home Assistant's own test package)
+  2026-11-13 (the newest stack moves to Home Assistant's own test package);
+  2026-12-22 (respx's pytest plugin is kept out, #75)
 
 ## Context
 
@@ -34,6 +35,15 @@ manifests name: it brought bleak 3.1.0, and bluetooth requires 3.0.2.
 Everything else passed as on 2026.10.4, and Home Assistant logged nothing of
 the integration it had not logged there.
 
+From 2026-11-30 on, the newest leg failed before the first test in four runs
+of seven, on `main` too: `httpx was already imported` (#75). From 2026.11 on,
+Home Assistant puts its httpx alias in place as it is imported, and that has
+to come before any import of httpx. The test package's own pytest plugin
+imports Home Assistant; that of respx, which the package brings along,
+imports httpx; and pytest loads the two in the order the file system lists
+them in. That the suite had passed on 2026.11.1 was luck: with respx listed
+first it fails there as well.
+
 ## Decision
 
 - CI runs the suite (ruff, mypy, pytest at 95 % coverage) on two stacks as a
@@ -58,13 +68,15 @@ the integration it had not logged there.
   Assistant's `package_constraints.txt` - both read from the Home Assistant
   under test. `pytest-cov` and `pytest-timeout` are named, unpinned, in
   `requirements-test.txt`, so that on the oldest stack the plugin's own pins
-  hold. The rest of the pytest configuration the package's description
-  suggests - `-p no:respx` among it, so that Home Assistant puts its httpx
-  alias in place before respx is imported - is not taken: these tests mock
-  no HTTP, and the suite passes on 2026.11.1 without it.
+  hold.
 - Those versions are written nowhere in this repository. Dependabot ignores
   only the test plugin; the libraries need no entry because nothing names
   them.
+- pytest is told `-p no:respx` (`addopts` in `pyproject.toml`), as the
+  description of Home Assistant's package suggests: these tests mock no HTTP,
+  and nothing in them uses respx. Of what else it suggests, `pythonpath` and
+  `asyncio_default_fixture_loop_scope` are not taken: the suite passes
+  without them.
 - `GLOWRIUM_STACK` tells the tests which leg they are on: on `oldest` the
   pinned plugin must be the declared minimum, and the check cannot be skipped.
 - CI also runs once a week with nothing pushed: the newest leg moves by
@@ -104,6 +116,7 @@ the integration it had not logged there.
   `::test_dependabot_leaves_the_test_plugin_alone`,
   `::test_this_environment_is_one_stack_and_not_both`,
   `::test_a_hang_is_cut_short_and_coverage_is_counted_on_either_stack`,
+  `::test_the_suite_starts_with_respx_listed_first`,
   `::test_each_stack_is_the_same_requirements_and_what_carries_its_home_assistant`,
   `::test_a_stack_is_not_installed_over_the_other`.
 

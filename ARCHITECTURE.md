@@ -968,7 +968,8 @@ Unit tests live in `tests/` and **never touch real Bluetooth**:
   and its run against a scripted lamp.
 - `test_stack.py` — `tools/stack.py`, and that the environment the tests are
   running in is one it would have left, with one of the two packages that
-  carry Home Assistant in it and never both.
+  carry Home Assistant in it and never both; and that the suite starts with
+  respx listed first.
 - `test_release.py` — `tools/release.py`: the archive a release carries, the
   tag held to the manifest's version, what GitHub is told and asked through
   a stand-in for `gh`, and the form of the workflows that run it (ADR 0017).

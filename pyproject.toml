@@ -85,6 +85,11 @@ implicit_reexport = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# From 2026.11 on, Home Assistant has to be imported before httpx is. Its test
+# package brings respx along, whose pytest plugin imports httpx, and pytest
+# loads that plugin and the package's own in the order the file system lists
+# them in (ADR 0009). Nothing here uses respx.
+addopts = "-p no:respx"
 # A deadlock here is a real regression class: awaiting the connection lock
 # without a deadline once left the config entry hung forever. Without this
 # such a bug hangs CI instead of failing it.

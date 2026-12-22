@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 from types import ModuleType
 from typing import Any
 
@@ -218,6 +220,35 @@ def test_a_hang_is_cut_short_and_coverage_is_counted_on_either_stack(
     assert {"pytest-cov", "pytest-timeout"} <= set(
         _requirements("requirements-test.txt")
     )
+
+
+def test_the_suite_starts_with_respx_listed_first(tmp_path: Path) -> None:
+    """The order the installed packages are listed in is not ours to choose.
+
+    pytest loads its plugins in that order. Home Assistant's test package
+    brings respx along, whose plugin imports httpx; its own plugin imports
+    Home Assistant, which from 2026.11 on puts its httpx alias in place and
+    fails where httpx is there already. A runner that listed respx first
+    failed before the first test. Here it is first on purpose, on a path ahead
+    of everything installed. The Home Assistant of the oldest stack takes
+    either order.
+    """
+    respx = importlib.metadata.distribution("respx")
+    listed = tmp_path / "respx-0.dist-info"
+    listed.mkdir()
+    for name in ("METADATA", "entry_points.txt"):
+        (listed / name).write_text(respx.read_text(name) or "")
+
+    started = subprocess.run(  # noqa: S603 - this Python, on this very file
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", __file__],
+        cwd=ROOT,
+        env=os.environ | {"PYTHONPATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert started.returncode == 0, started.stderr
 
 
 def test_each_stack_is_the_same_requirements_and_what_carries_its_home_assistant(
