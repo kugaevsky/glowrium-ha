@@ -43,7 +43,7 @@ stateless views over that coordinator.
 | File (`custom_components/glowrium/…`) | Responsibility |
 | --- | --- |
 | `__init__.py` | `async_setup_entry` / `async_unload_entry` / `async_remove_entry`; builds the coordinator with its keeper and its dial, stores it in `entry.runtime_data`, forwards platforms, has the coordinator hang up when Home Assistant stops, keeps for each lamp what could not be closed, and takes the notice about unconfirmed presets down when an entry is removed |
-| `config_flow.py` | Bluetooth auto-discovery + manual picker for `Glowrium-*` devices |
+| `config_flow.py` | Bluetooth auto-discovery + manual picker for devices named `Glowrium-*` or advertising `facebd00` service data |
 | `coordinator.py` | The device: the intake of frames into the mirror, all command methods, the clock, activation, the telling of the entities - and what is said to the lamp: the first exchange on a link, the question for a silent one, each command. It is handed no Home Assistant: what it needs of whatever runs it, it asks of its keeper (`Keeper`, declared here) |
 | `keeper.py` | What keeps a coordinator in Home Assistant, for one config entry (`EntryKeeper`): both lifetimes of background work, the three watchers, the repair for a stack that will not hang up, the notice about unconfirmed presets, the device registry, the remembered model id, the home's coordinates - and the dial to the lamp as Home Assistant's Bluetooth finds it (`dial_for`) |
 | `mirror.py` | The state mirror: what the lamp has said, frame by frame, and what was written to it, as a read-only mapping. Takes a frame - never raises; the decoder's outcomes, their log lines and the blanking of a printed frame are its - counts the reports and what each carried, dates the lamp's clock |
@@ -57,7 +57,7 @@ stateless views over that coordinator.
 | `entity.py` | `GlowriumEntity` base — `DeviceInfo`, availability, update fan-out |
 | `light.py` `select.py` `number.py` `switch.py` `button.py` `time.py` `sensor.py` `binary_sensor.py` | Platform entities |
 | `strings.json`, `translations/`, `icons.json` | UI text (entity and preset names, errors, the repairs), and entity icons |
-| `manifest.json` | Domain, Bluetooth matcher (`local_name: Glowrium-*`), requirements |
+| `manifest.json` | Domain, Bluetooth matchers (`local_name: Glowrium-*`, `facebd00` service data), requirements |
 | `brand/` | The integration's icon, as Home Assistant shows it |
 | `quality_scale.yaml` | Where the integration says how it stands against Home Assistant's quality scale |
 
@@ -71,7 +71,7 @@ which of them wrote it.
 
 ```mermaid
 flowchart TD
-    CF["config_flow.py<br/>discovers Glowrium-*<br/>creates ConfigEntry {address}"]
+    CF["config_flow.py<br/>discovers Glowrium lamps<br/>creates ConfigEntry {address}"]
     INIT["__init__.py · async_setup_entry<br/>builds GlowriumCoordinator<br/>entry.runtime_data = coordinator<br/>forwards PLATFORMS"]
     COORD["coordinator.py · GlowriumCoordinator<br/>what is said to the lamp; the intake of frames"]
     MIRROR["mirror.py · Mirror<br/>what the lamp said: take · echo · reports"]

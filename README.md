@@ -282,7 +282,8 @@ count. How a release is made is in the
 
 ## Configuration
 
-The lamp advertises as `Glowrium-G7_XXXXXX` and is **discovered automatically** —
+The lamp advertises as `Glowrium-G7_XXXXXX` - or, as a G10 does, with no name,
+and is then shown as `Glowrium (<address>)` - and is **discovered automatically** —
 a notification appears under **Settings → Devices & services**. Otherwise add it
 via **Add integration → Glowrium** and pick the device from the list. No
 credentials are required.
