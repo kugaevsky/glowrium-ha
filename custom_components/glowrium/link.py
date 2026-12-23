@@ -350,6 +350,9 @@ class LinkLostError(Exception):
     nothing (see ``_reason``) - as words. The error itself is the link's:
     which of the library's a lost link can raise (``_LINK_ERRORS``) is known
     here and nowhere else.
+
+    A background dial that the backoff holds back ends as this too, for the
+    log alone: it never gets as far as the device half (see ``Link.open``).
     """
 
 
@@ -664,7 +667,7 @@ class Link:
                 self.address,
             )
 
-    async def open(self) -> BleakClientWithServiceCache:
+    async def open(self, *, background: bool = False) -> BleakClientWithServiceCache:
         """Dial, subscribe, and only then keep the client; return it.
 
         The caller holds ``lock`` and has seen that no client is held: a
@@ -672,6 +675,10 @@ class Link:
         neither of which can race the other for that. What is done on the
         new link - the first exchange, or a command's own write and nothing
         else - comes after, and is not this method's business.
+
+        Both wait here for a hang-up still under way. After that the backoff
+        (see ``note_stuck_hang_up``) is looked at, for a ``background`` dial
+        alone: it never holds a command back.
         """
         self._refuse_what_must_not_be_dialled()
         under_way = self._kept.under_way()
@@ -686,6 +693,16 @@ class Link:
             # deadline bounds it, and ending the wait ends no hang-up.
             await asyncio.wait(under_way)
             self._refuse_what_must_not_be_dialled()
+        left = self.dial_not_before - monotonic()
+        if background and left > 0:
+            # A tick or an advertisement looks at it before it sets a dial off.
+            # But the dial may have waited since, for the lock or for a hang-up,
+            # and the backoff been set meanwhile. No command is told this, so
+            # it carries no words for one (see NoNewLinkError).
+            raise LinkLostError(
+                f"held back for another {left:.0f} s: "
+                "the Bluetooth stack will not hang up"
+            )
         client = await self._dial(self.on_lost)
         self.backends[client] = getattr(client, "_backend", None)
         try:
@@ -858,11 +875,12 @@ class Link:
         The caller must hold ``lock``: that is ``connect``. A command takes
         its link under the same lock (``send``), so that neither can race the
         other - a connect that waited for the lock while a command dialled
-        finds the link held, and dials nothing.
+        finds the link held, and dials nothing. A connect is always the
+        background's, and ``open`` is told so: the backoff is for those.
         """
         if self.connected:
             return
-        client = await self.open()
+        client = await self.open(background=True)
         if await self._greet_on(client, "%s: connected and primed"):
             self._reach_changed()
 
@@ -1030,6 +1048,7 @@ class Link:
             self.hang_up(client)
         if not self.connected:
             # Held back only while BlueZ will not hang up (note_stuck_hang_up).
+            # The dial looks again when it has done its waiting (open).
             if not self._reconnecting and monotonic() >= self.dial_not_before:
                 self._reconnecting = True
                 self._spawn(self.reconnect(), "reconnect")

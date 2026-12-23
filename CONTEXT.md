@@ -127,7 +127,9 @@ did (`Link.note_answer`).
 **Lost**:
 A link that is gone, or could not be had: what the device half hears as
 `LinkLostError`; `NoNewLinkError` is the link's own "no" - stopped, or an
-unclosed client (`link.py`; the callback a dial is given is `Link.on_lost`).
+unclosed client. A background dial held back by the backoff ends as a plain
+`LinkLostError` too, which the device half never hears (`link.py`; the
+callback a dial is given is `Link.on_lost`).
 _Avoid_: "disconnected callback" for `on_lost` - "disconnected" is what BlueZ
 reports, and it reports it for clients the link does not hold.
 

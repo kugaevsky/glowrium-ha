@@ -699,7 +699,9 @@ for the hang-ups under way, and refuses again when the wait has shown it. So
 a command's retry dials only after the hang-up of the client it gave up on,
 and a connect whose subscription failed has its client hung up before the
 error reaches a caller that may dial again. The wait is inside a command's
-budget, so `_HANG_UP_TIMEOUT` stays below `_COMMAND_TIMEOUT`.
+budget, so `_HANG_UP_TIMEOUT` stays below `_COMMAND_TIMEOUT`. A background
+dial looks at the backoff once more before it goes out (ADR 0004): it may
+have been set while the dial waited, here or for the lock.
 
 **A hang-up is the one piece of background work not tied to the config entry**
 (ADR 0006). It runs as a task on `hass` — the keeper's `run_lasting` — and

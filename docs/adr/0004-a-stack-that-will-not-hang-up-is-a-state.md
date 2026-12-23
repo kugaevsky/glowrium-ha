@@ -2,7 +2,9 @@
 
 - **Status:** accepted
 - **Date:** 2026-10-05 (the count, the backoff, the warning and the repair);
-  2026-10-11 (two states and not one; the day to revisit made checkable)
+  2026-10-11 (two states and not one; the day to revisit made checkable);
+  2026-12-23 (a background dial looks at the backoff again once it has
+  waited, #74)
 
 ## Context
 
@@ -32,8 +34,13 @@ dialled again for five hours until a command failed.
 - The episode ends only with the lamp: its first notification or acknowledged
   write (`Link.note_answer`) clears the count and the backoff, takes the
   repair down, and says so at the level the warning was given.
-- A command is never held back by the backoff; it waits only for a hang-up
-  still under way (ADR 0003).
+- The backoff is looked at twice: by the tick or the advertisement before it
+  sets a dial off, and by the dial itself, last thing before it goes out
+  (`Link.open`). In between the dial may have waited - for the lock, or for a
+  hang-up still under way (ADR 0003) - and the backoff been set meanwhile.
+- A command is never held back by the backoff, though it goes through the
+  same `Link.open`: all it waits for there is a hang-up still under way
+  (ADR 0003).
 - A coordinator that has stopped watching announces no episode (the third
   unanswered hang-up can arrive after the unload, and a repair raised then has
   nobody to take it down) and ends none it did not announce (the link
@@ -61,6 +68,9 @@ dialled again for five hours until a command failed.
 - `tests/test_bus_lifetime.py::test_unanswered_hang_ups_count_only_in_a_row`,
   `::test_a_fault_ends_with_the_lamp_and_not_with_a_hang_up`,
   `::test_a_command_is_not_held_back_by_the_backoff`,
+  `::test_nothing_is_set_off_while_the_backoff_lasts`,
+  `::test_a_dial_set_off_during_a_hang_up_keeps_to_the_backoff`,
+  `::test_a_dial_that_waited_for_a_command_keeps_to_the_backoff`,
   `::test_a_client_that_is_not_bluezs_is_neither_kept_nor_blamed_on_bluez`,
   `::test_a_stopped_coordinator_ends_no_episode_and_takes_down_no_repair`,
   `::test_the_repair_is_filed_under_the_entry_and_not_under_the_address`.

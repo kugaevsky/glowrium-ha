@@ -27,6 +27,14 @@ All notable changes to this project are documented here. The format is based on
   each redacted. A lamp that reports them has as many fewer among
   `other_properties`
   ([#67](https://github.com/kugaevsky/glowrium-ha/issues/67)).
+- **A background connect that had to wait keeps to the backoff as well.**
+  After three disconnects in a row that BlueZ leaves unanswered, background
+  connects are made less and less often, from every thirty seconds to every
+  five minutes. One that was waiting meanwhile - for such a disconnect to
+  end, or for a command to be done - went ahead at once afterwards, however
+  long a pause had just been set. It is held back now, as the others are. A
+  command is still never held back
+  ([#74](https://github.com/kugaevsky/glowrium-ha/issues/74)).
 
 ### Changed
 

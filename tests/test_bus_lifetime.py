@@ -2200,9 +2200,12 @@ async def test_a_stack_fault_is_said_to_whatever_keeps_the_coordinator() -> None
 async def test_a_command_is_not_held_back_by_the_backoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The backoff is for the poll. Somebody pressing a button gets a dial."""
+    """The backoff is for the poll. Somebody pressing a button gets a dial.
+
+    And a second one, where the first link failed the write: that dial waits
+    for the first one's hang-up, which moves the backoff once more.
+    """
     link, _host, clock, dialled = _on_a_clock(monkeypatch)
-    monkeypatch.setattr(link_module, "_COMMAND_TIMEOUT", 0.2)
     monkeypatch.setattr(link_module, "_CONFIRM_TIMEOUT", 0.01)
     await _ticks(link, clock, 3)
     assert clock.now < link.dial_not_before
@@ -2212,7 +2215,7 @@ async def test_a_command_is_not_held_back_by_the_backoff(
         await link.send(_a_command, vouch=_unvouched)
     await _settled(link)
 
-    assert len(dialled) > before
+    assert len(dialled) == before + 2
 
 
 async def test_an_advertisement_does_not_dial_through_the_backoff(
@@ -2233,6 +2236,95 @@ async def test_an_advertisement_does_not_dial_through_the_backoff(
     await _settled(link)
 
     assert len(dialled) == before
+
+
+# The two things the watchers tell the link that have it dial.
+_TOLD = (
+    pytest.param(lambda link: link.tick(), id="tick"),
+    pytest.param(lambda link: link.advertising(True), id="advertisement"),
+)
+
+
+@pytest.mark.parametrize("tell", _TOLD)
+async def test_nothing_is_set_off_while_the_backoff_lasts(
+    monkeypatch: pytest.MonkeyPatch, tell: Any
+) -> None:
+    """A dial that would be held back is not set off in the first place.
+
+    None would go out either way, as the dial looks at the backoff as well.
+    But the lamp advertises about once a second, and every time a connect
+    would be begun only to be turned away, with a line in the log for it, for
+    as long as the stack does not come round.
+    """
+    link, _host, clock, _dialled = _on_a_clock(monkeypatch)
+    await _ticks(link, clock, 3)
+    assert clock.now < link.dial_not_before
+    at_work = asyncio.all_tasks()
+
+    tell(link)
+
+    assert asyncio.all_tasks() == at_work
+
+
+@pytest.mark.parametrize("tell", _TOLD)
+async def test_a_dial_set_off_during_a_hang_up_keeps_to_the_backoff(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, tell: Any
+) -> None:
+    """The backoff is looked at again once the dial has done its waiting.
+
+    A hang-up that BlueZ leaves unanswered runs for ten seconds, and sets the
+    backoff at the end of them. A tick or an advertisement that came round
+    meanwhile found nothing to hold it back, and the dial it set off waited for
+    the hang-up and then went out at once: one more into a stack that had just
+    been given up on for a minute (#74). It is held back now, and no longer
+    than that: when the minute is over the next one goes out.
+    """
+    link, _host, clock, dialled = _on_a_clock(monkeypatch)
+    caplog.set_level(logging.DEBUG, logger=link_module.__name__)
+    await _ticks(link, clock, 2)
+    link.hang_up(await taken_bare(link))  # the third in a row to go unanswered
+
+    tell(link)
+    await _settled(link)
+
+    assert clock.now < link.dial_not_before
+    assert len(dialled) == 3
+    assert "Reconnect to AA:BB:CC:DD:EE:FF failed: held back for another 60 s" in (
+        caplog.text
+    )
+
+    clock.now = link.dial_not_before
+    await _tick(link)
+    assert len(dialled) == 4
+
+
+async def test_a_dial_that_waited_for_a_command_keeps_to_the_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lock is the other thing a background dial waits for.
+
+    A command has it for both of its dials, and the hang-up between them can be
+    the one that sets the backoff. A tick that came round meanwhile has its
+    dial next in line. It gets the lock while the command still listens for
+    word of its last write, with nothing being hung up: so it does not wait
+    again, and what it looked at when it was set off is out of date.
+    """
+    link, _host, clock, dialled = _on_a_clock(monkeypatch)
+    monkeypatch.setattr(link_module, "_CONFIRM_TIMEOUT", 0.01)
+    await _ticks(link, clock, 2)
+    clock.now += 30
+    no_word = asyncio.Event().wait
+    command = asyncio.create_task(link.send(_a_command, vouch=no_word))
+    await asyncio.sleep(0)
+    assert link.lock.locked()  # between its dials: the third hang-up is running
+
+    link.tick()
+    with pytest.raises(link_module.LinkLostError):
+        await command
+    await _settled(link)
+
+    assert clock.now < link.dial_not_before
+    assert dialled[2:] == [clock.now, clock.now]  # the command's two, and no more
 
 
 async def test_the_first_answer_ends_the_backoff(

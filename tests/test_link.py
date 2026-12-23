@@ -883,9 +883,9 @@ def _counting_connects(coordinator: GlowriumCoordinator) -> list[int]:
     link = link_of(coordinator)
     ask = link.open
 
-    async def _counted() -> Any:
+    async def _counted(**how: Any) -> Any:
         asked.append(1)
-        return await ask()
+        return await ask(**how)
 
     link.open = _counted
     return asked
