@@ -9,6 +9,11 @@ DOMAIN: Final = "glowrium"
 # BLE devices advertise a local name like "Glowrium-G7_DDEEFF".
 NAME_PREFIX: Final = "Glowrium"
 
+# Service data the lamps advertise, under a 32-bit UUID (seen on a G7 and a
+# G10). A G10 was seen to advertise no name (2026-12-17, issue #70), and this
+# is what it is recognised by.
+SERVICE_DATA_UUID: Final = "facebd00-0000-1000-8000-00805f9b34fb"
+
 # GATT characteristics of the "rabbit iot ble" (facebd0x-...) control service.
 WRITE_UUID: Final = "facebd01-7261-6262-6974-696f74626c65"  # commands (write)
 NOTIFY_UUID: Final = "facebd02-7261-6262-6974-696f74626c65"  # state (notify/read/write)

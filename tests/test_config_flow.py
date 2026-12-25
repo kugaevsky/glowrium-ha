@@ -20,7 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 import pytest
 
-from custom_components.glowrium.const import DOMAIN
+from custom_components.glowrium.const import DOMAIN, SERVICE_DATA_UUID
 
 from .ha_common import MockConfigEntry
 
@@ -40,14 +40,16 @@ FORM_WORDS = {
 
 
 def _service_info(
-    address: str = GLOWRIUM_ADDRESS, name: str | None = GLOWRIUM_NAME
+    address: str = GLOWRIUM_ADDRESS,
+    name: str | None = GLOWRIUM_NAME,
+    service_data: dict[str, bytes] | None = None,
 ) -> BluetoothServiceInfoBleak:
     """Fabricate a discovered-device record without a real Bluetooth stack."""
     device = BLEDevice(address, name, details=None)
     advertisement = AdvertisementData(
         local_name=name,
         manufacturer_data={},
-        service_data={},
+        service_data=service_data or {},
         service_uuids=[],
         tx_power=-127,
         rssi=-60,
@@ -99,6 +101,34 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
     assert result["data"] == {CONF_ADDRESS: GLOWRIUM_ADDRESS}
     assert result["result"].unique_id == GLOWRIUM_ADDRESS
     assert len(mock_setup_entry.mock_calls) == 1
+
+
+async def test_a_lamp_that_advertises_only_its_service_data_is_listed(
+    hass: HomeAssistant,
+) -> None:
+    """A lamp with no name (a G10) is offered by its service data."""
+    nameless = _service_info(
+        name=None, service_data={SERVICE_DATA_UUID: bytes.fromhex("0063")}
+    )
+    stranger = _service_info(address="11:22:33:44:55:66", name=None)
+    with (
+        patch(
+            "custom_components.glowrium.config_flow.async_discovered_service_info",
+            return_value=[nameless, stranger],
+        ),
+        patch("custom_components.glowrium.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": SOURCE_USER}
+        )
+        assert result["type"] is FlowResultType.FORM
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={CONF_ADDRESS: GLOWRIUM_ADDRESS}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == f"Glowrium ({GLOWRIUM_ADDRESS})"
 
 
 async def _the_list_of_lamps(hass: HomeAssistant) -> ConfigFlowResult:
@@ -210,24 +240,29 @@ async def test_a_discovered_lamp_is_confirmed_and_set_up(hass: HomeAssistant) ->
     assert len(mock_setup_entry.mock_calls) == 1
 
 
-async def test_a_lamp_that_advertises_no_name_is_shown_by_its_address(
+async def test_a_discovered_lamp_without_a_name_is_given_the_familys(
     hass: HomeAssistant,
 ) -> None:
-    """The entry needs a title even when the advertisement carries none."""
+    """A G10 advertises no name: the card and the entry say what it is."""
+    named = f"Glowrium ({GLOWRIUM_ADDRESS})"
     with patch("custom_components.glowrium.async_setup_entry", return_value=True):
         result = await hass.config_entries.flow.async_init(
             DOMAIN,
             context={"source": SOURCE_BLUETOOTH},
-            data=_service_info(name=None),
+            data=_service_info(
+                name=None, service_data={SERVICE_DATA_UUID: bytes.fromhex("0063")}
+            ),
         )
-        assert result["description_placeholders"] == {"name": GLOWRIUM_ADDRESS}
+        assert result["description_placeholders"] == {"name": named}
+        progress = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+        assert progress[0]["context"]["title_placeholders"] == {"name": named}
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input={}
         )
         await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == GLOWRIUM_ADDRESS
+    assert result["title"] == named
 
 
 @pytest.mark.parametrize(

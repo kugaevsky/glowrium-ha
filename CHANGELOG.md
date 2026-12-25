@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
+- **A lamp that advertises no name is discovered.** A G10 advertises none,
+  and lamps were looked for by name alone, so it was neither discovered nor
+  offered under *Add integration*. Lamps are now recognised by the service
+  data they advertise as well, and one without a name is called
+  `Glowrium (<address>)`
+  ([#70](https://github.com/kugaevsky/glowrium-ha/issues/70)).
 - **A logged frame, the bench and the diagnostics no longer show the sun
   times and the windows of the lamp's program.** Beside the curve, a G6 and
   a G7 report three more properties worked out from where the lamp is:
